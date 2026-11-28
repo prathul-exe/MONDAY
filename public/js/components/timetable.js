@@ -40,6 +40,10 @@ const TimetableComponent = {
               <label id="slot-subject-label" class="block font-label-tag text-label-tag uppercase text-on-surface-variant mb-1">Subject *</label>
               <select id="slot-subject" required class="w-full rounded-xl bg-surface-container-low p-2.5 text-on-surface focus:outline-none"></select>
             </div>
+            <div id="slot-custom-subject-wrap" class="hidden">
+              <label class="block font-label-tag text-label-tag uppercase text-on-surface-variant mb-1">Custom Subject Name *</label>
+              <input id="slot-custom-subject" type="text" placeholder="e.g., Project Discussion, Department Activity" class="w-full rounded-xl bg-surface-container-low p-2.5 text-on-surface focus:outline-none">
+            </div>
             <div class="grid grid-cols-2 gap-3">
               <div>
                 <label class="block font-label-tag text-label-tag uppercase text-on-surface-variant mb-1">Day *</label>
@@ -59,7 +63,7 @@ const TimetableComponent = {
                 <select id="slot-type" class="w-full rounded-xl bg-surface-container-low p-2.5 text-on-surface focus:outline-none">
                   <option value="lecture">Lecture</option>
                   <option value="lab">Lab</option>
-                  <option value="tutorial">Tutorial</option>
+                  <option value="tutorial">Tutorial Hour</option>
                   <option value="seminar">Seminar</option>
                   <option value="break">Break</option>
                   <option value="lunch">Lunch Break</option>
@@ -105,9 +109,8 @@ const TimetableComponent = {
 
       const subjSelect = document.getElementById('slot-subject');
       if (subjSelect) {
-        subjSelect.innerHTML = subjects.length === 0
-          ? '<option value="">Add a subject first</option>'
-          : subjects.map(s => `<option value="${s.id}">${Helpers.escapeHtml(s.code)} — ${Helpers.escapeHtml(s.name)}</option>`).join('');
+        const subjectOptions = subjects.map(s => `<option value="${s.id}">${Helpers.escapeHtml(s.code)} — ${Helpers.escapeHtml(s.name)}</option>`).join('');
+        subjSelect.innerHTML = `<option value="">No Subject (Tutorial Hour)</option>${subjectOptions}<option value="__custom__">Custom Subject (Timetable Only)</option>`;
       }
 
       this.renderMatrix();
@@ -133,7 +136,8 @@ const TimetableComponent = {
 
     const days = [1, 2, 3, 4, 5, 6, 0];
     const todayDow = new Date().getDay();
-    const timeSlots = [...new Set(this.entries.map(e => e.start_time))].sort();
+    const normSlot = (t) => String(t || '').slice(0, 5);
+    const timeSlots = [...new Set(this.entries.map(e => normSlot(e.start_time)))].sort();
 
     container.innerHTML = `
       <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant/40 p-3 shadow-sm overflow-hidden">
@@ -159,7 +163,7 @@ const TimetableComponent = {
                     <div class="font-label-code font-semibold text-[11px] text-on-surface">${Helpers.formatTime(slot)}</div>
                   </td>
                   ${days.map(d => {
-      const match = this.entries.find(e => e.day_of_week === d && e.start_time === slot);
+      const match = this.entries.find(e => Number(e.day_of_week) === d && normSlot(e.start_time) === slot);
       if (!match) {
         return `<td class="p-1.5"><div class="p-2 rounded-lg bg-surface-container-low border border-dashed border-surface-variant/60 flex items-center justify-center min-h-[52px]"><span class="text-[10px] text-on-surface-variant/60 italic">Open</span></div></td>`;
       }
@@ -186,11 +190,14 @@ const TimetableComponent = {
                       `;
       }
       const isLab = match.session_type === 'lab';
+      const isTutorial = match.session_type === 'tutorial';
+      const badgeText = match.subject_code || (match.custom_subject_name ? 'Custom' : (isTutorial ? 'Tutorial' : match.session_type));
+      const titleText = match.subject_name || match.custom_subject_name || (isTutorial ? 'Tutorial Hour' : 'Scheduled Session');
       return `
                       <td class="p-1.5">
                         <div class="p-2 rounded-lg ${isLab ? 'bg-secondary-container/60 border border-secondary-container' : 'bg-surface-container-high/60 border border-surface-variant/40'} relative group">
                           <div class="flex items-center justify-between gap-1">
-                            <span class="font-label-code font-semibold text-[11px] ${isLab ? 'text-on-secondary-container' : 'text-secondary'}">${Helpers.escapeHtml(match.subject_code)}</span>
+                            <span class="font-label-code font-semibold text-[11px] ${isLab ? 'text-on-secondary-container' : 'text-secondary'}">${Helpers.escapeHtml(badgeText)}</span>
                             <div class="flex items-center gap-1 shrink-0">
                               <button type="button" data-edit-slot="${match.id}" aria-label="Edit timetable entry" class="p-0.5 text-outline hover:text-primary" title="Edit">
                                 <span class="material-symbols-outlined text-[14px]">edit</span>
@@ -200,9 +207,9 @@ const TimetableComponent = {
                               </button>
                             </div>
                           </div>
-                          <div class="font-headline-sm text-[11px] font-semibold text-on-surface mt-0.5 leading-tight truncate">${Helpers.escapeHtml(match.subject_name)}</div>
+                          <div class="font-headline-sm text-[11px] font-semibold text-on-surface mt-0.5 leading-tight truncate">${Helpers.escapeHtml(titleText)}</div>
                           <div class="text-[10px] text-on-surface-variant truncate mt-0.5">${Helpers.formatTime(match.start_time)} – ${Helpers.formatTime(match.end_time)}</div>
-                          <div class="text-[10px] text-on-surface-variant truncate">${Helpers.escapeHtml(match.room || match.session_type)}</div>
+                          <div class="text-[10px] text-on-surface-variant truncate">${Helpers.escapeHtml(match.room || (isTutorial ? 'Tutorial Hour' : match.session_type))}</div>
                         </div>
                       </td>
                     `;
@@ -255,15 +262,25 @@ const TimetableComponent = {
 
   applyTypeState(typeValue) {
     const isBreak = typeValue === 'lunch' || typeValue === 'break';
+    const isTutorial = typeValue === 'tutorial';
     const subjSelect = document.getElementById('slot-subject');
     const subjLabel = document.getElementById('slot-subject-label');
+    const customWrap = document.getElementById('slot-custom-subject-wrap');
     const roomInput = document.getElementById('slot-room');
     if (subjSelect) {
       subjSelect.disabled = isBreak;
-      subjSelect.required = !isBreak;
+      subjSelect.required = !isBreak && !isTutorial;
       subjSelect.classList.toggle('opacity-50', isBreak);
     }
-    if (subjLabel) subjLabel.textContent = isBreak ? 'Subject (Not needed for break)' : 'Subject *';
+    if (subjLabel) {
+      subjLabel.textContent = isBreak
+        ? 'Subject (Not needed for break)'
+        : isTutorial
+          ? 'Subject (Optional for Tutorial Hour)'
+          : 'Subject *';
+    }
+    const showCustom = !isBreak && subjSelect?.value === '__custom__';
+    customWrap?.classList.toggle('hidden', !showCustom);
     if (roomInput) {
       roomInput.placeholder = typeValue === 'lunch' ? 'Cafeteria / Break' : typeValue === 'break' ? 'Recess / Break' : 'Hall 3B';
     }
@@ -293,7 +310,16 @@ const TimetableComponent = {
         document.getElementById('slot-end').value = String(entry.end_time || '10:30').slice(0, 5);
         document.getElementById('slot-room').value = entry.room || '';
         const subjSelect = document.getElementById('slot-subject');
-        if (subjSelect && entry.subject_id) subjSelect.value = entry.subject_id;
+        const customInput = document.getElementById('slot-custom-subject');
+        if (subjSelect) {
+          if (entry.custom_subject_name) {
+            subjSelect.value = '__custom__';
+            if (customInput) customInput.value = entry.custom_subject_name;
+          } else {
+            subjSelect.value = entry.subject_id || '';
+            if (customInput) customInput.value = '';
+          }
+        }
         this.applyTypeState(entry.session_type || 'lecture');
       } else {
         this.editingSlotId = null;
@@ -303,6 +329,8 @@ const TimetableComponent = {
         document.getElementById('add-slot-form')?.reset();
         document.getElementById('slot-start').value = '09:00';
         document.getElementById('slot-end').value = '10:30';
+        const customInput = document.getElementById('slot-custom-subject');
+        if (customInput) customInput.value = '';
         this.applyTypeState(document.getElementById('slot-type')?.value || 'lecture');
       }
       toggle(true);
@@ -310,6 +338,10 @@ const TimetableComponent = {
 
     document.getElementById('btn-add-slot')?.addEventListener('click', () => this.openSlotModal(null));
     document.getElementById('close-slot-modal')?.addEventListener('click', () => toggle(false));
+
+    document.getElementById('slot-subject')?.addEventListener('change', () => {
+      this.applyTypeState(document.getElementById('slot-type')?.value || 'lecture');
+    });
 
     document.getElementById('slot-type')?.addEventListener('change', (e) => {
       this.applyTypeState(e.target.value);
@@ -332,9 +364,19 @@ const TimetableComponent = {
 
       const sessionType = document.getElementById('slot-type').value;
       const isBreak = sessionType === 'lunch' || sessionType === 'break';
-      const subjectId = document.getElementById('slot-subject').value;
-      if (!isBreak && !subjectId) {
-        Helpers.showToast('Please add a subject first', 'warning');
+      const isTutorial = sessionType === 'tutorial';
+      const rawSubjectVal = document.getElementById('slot-subject').value;
+      const isCustom = !isBreak && rawSubjectVal === '__custom__';
+      const customName = isCustom ? (document.getElementById('slot-custom-subject')?.value.trim() || '') : '';
+      const subjectId = isBreak || isCustom ? null : (rawSubjectVal || null);
+
+      if (isCustom && !customName) {
+        Helpers.showToast('Please enter a custom subject name', 'error');
+        document.getElementById('slot-custom-subject')?.focus();
+        return;
+      }
+      if (!isBreak && !isTutorial && !isCustom && !subjectId) {
+        Helpers.showToast('Please select a subject or choose Custom Subject', 'warning');
         return;
       }
 
@@ -351,10 +393,12 @@ const TimetableComponent = {
       const room = document.getElementById('slot-room').value.trim() || null;
       const dayVal = document.getElementById('slot-day').value;
 
+      let createdAny = false;
       try {
         if (this.editingSlotId) {
           await API.put(`/timetable/${this.editingSlotId}`, {
-            subject_id: isBreak ? null : subjectId,
+            subject_id: subjectId,
+            custom_subject_name: isCustom ? customName : null,
             day_of_week: parseInt(dayVal, 10),
             start_time: startTime,
             end_time: endTime,
@@ -366,19 +410,22 @@ const TimetableComponent = {
           const daysToCreate = dayVal === 'weekdays' ? [1, 2, 3, 4, 5] : [parseInt(dayVal, 10)];
           for (const d of daysToCreate) {
             await API.post('/timetable', {
-              subject_id: isBreak ? null : subjectId,
+              subject_id: subjectId,
+              custom_subject_name: isCustom ? customName : null,
               day_of_week: d,
               start_time: startTime,
               end_time: endTime,
               session_type: sessionType,
               room
             });
+            createdAny = true;
           }
-          Helpers.showToast(sessionType === 'lunch' ? 'Lunch break added' : sessionType === 'break' ? 'Break slot added' : 'Class slot added');
+          Helpers.showToast(sessionType === 'lunch' ? 'Lunch break added' : sessionType === 'break' ? 'Break slot added' : sessionType === 'tutorial' ? 'Tutorial hour added' : 'Class slot added');
         }
         toggle(false);
         await this.loadData();
       } catch (err) {
+        if (createdAny) await this.loadData();
         Helpers.showToast(err.message || 'Failed to save timetable entry', 'error');
       } finally {
         this.isSubmittingSlot = false;
@@ -394,7 +441,13 @@ const TimetableComponent = {
       const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MONDAY//Attendance Tracker//EN'];
       this.entries.forEach(e => {
         lines.push('BEGIN:VEVENT');
-        const summary = e.session_type === 'lunch' ? 'Lunch Break' : e.session_type === 'break' ? 'Break / Recess' : `${e.subject_code} - ${e.subject_name}`;
+        const summary = e.session_type === 'lunch'
+          ? 'Lunch Break'
+          : e.session_type === 'break'
+            ? 'Break / Recess'
+            : e.subject_code
+              ? `${e.subject_code} - ${e.subject_name}`
+              : (e.custom_subject_name || (e.session_type === 'tutorial' ? 'Tutorial Hour' : 'Scheduled Session'));
         lines.push(`SUMMARY:${summary}`);
         lines.push(`DESCRIPTION:${e.session_type}${e.room ? ' in ' + e.room : ''}`);
         lines.push('END:VEVENT');

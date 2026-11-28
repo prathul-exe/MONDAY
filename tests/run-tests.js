@@ -970,6 +970,11 @@ async function runAll() {
       },
       Router: { navigate: (dest) => navigatedTo.push(dest) },
       API: {
+        post: async (url, body) => {
+          requests.push({ method: 'POST', url, body });
+          if (shouldFailPost) throw new Error('Slot overlap');
+          return body;
+        },
         put: async (url, body) => {
           putCalls.push({ url, body });
           return body;
@@ -1109,7 +1114,9 @@ async function runAll() {
       'add-slot-modal': { classList: makeClassList(['hidden']) },
       'slot-modal-title': { textContent: '' },
       'slot-submit-btn': { textContent: '', disabled: false },
-      'slot-subject': { value: 'sub-1', disabled: false, required: true, classList: makeClassList() },
+      'slot-subject': { value: 'sub-1', disabled: false, required: true, classList: makeClassList(), addEventListener: () => {} },
+      'slot-custom-subject-wrap': { classList: makeClassList(['hidden']) },
+      'slot-custom-subject': { value: '', focus: () => {} },
       'slot-subject-label': { textContent: '' },
       'slot-day': { value: '1' },
       'slot-type': { value: 'lecture', addEventListener: () => {} },
@@ -1125,6 +1132,7 @@ async function runAll() {
     const requests = [];
     const toasts = [];
     let shouldFailDelete = true;
+    let shouldFailPost = false;
 
     const sandbox = {
       document: {
@@ -1144,6 +1152,11 @@ async function runAll() {
         showToast: (msg, type = 'success') => toasts.push({ msg, type })
       },
       API: {
+        post: async (url, body) => {
+          requests.push({ method: 'POST', url, body });
+          if (shouldFailPost) throw new Error('Slot overlap');
+          return body;
+        },
         put: async (url, body) => {
           requests.push({ method: 'PUT', url, body });
           return body;
@@ -1216,6 +1229,31 @@ async function runAll() {
     assert.strictEqual(requests[1].url, '/timetable/slot-sun');
     assert.strictEqual(TimetableComponent.entries.length, 3);
     assert.strictEqual(delButtons[2].disabled, false);
+
+    // Tutorial Hour without subject + Custom Subject rendering & failed POST preserves user inputs
+    TimetableComponent.entries.push(
+      { id: 'slot-tut', subject_id: null, custom_subject_name: null, day_of_week: 2, start_time: '13:20', end_time: '14:10', session_type: 'tutorial', room: 'T-1' },
+      { id: 'slot-cust', subject_id: null, custom_subject_name: 'Project Discussion', day_of_week: 3, start_time: '14:10', end_time: '15:00', session_type: 'lecture', room: 'Lab-A' }
+    );
+    TimetableComponent.renderMatrix();
+    assert(container.innerHTML.includes('Tutorial Hour'));
+    assert(container.innerHTML.includes('Project Discussion'));
+
+    TimetableComponent.openSlotModal(null);
+    elements['slot-type'].value = 'tutorial';
+    elements['slot-subject'].value = '';
+    elements['slot-day'].value = '3';
+    elements['slot-start'].value = '15:00';
+    elements['slot-end'].value = '16:00';
+    elements['slot-room'].value = 'Room-9';
+    shouldFailPost = true;
+    toasts.length = 0;
+    await elements['add-slot-form'].listeners.submit({ preventDefault: () => {} });
+    assert(toasts.every((t) => t.type === 'error'));
+    assert.strictEqual(elements['add-slot-modal'].classList.contains('hidden'), false);
+    assert.strictEqual(elements['slot-start'].value, '15:00');
+    assert.strictEqual(elements['slot-end'].value, '16:00');
+    assert.strictEqual(elements['slot-room'].value, 'Room-9');
   });
 
   await asyncTest('Migration script dry-run, verification, and conflict detection work with mocks', async () => {
@@ -1662,6 +1700,130 @@ async function runAll() {
         end_time: '11:00'
       }, tokenA);
       assert.strictEqual(badTimeRes.status, 400);
+
+      // Zero-duration session (start == end) is rejected with 400
+      const zeroDurRes = await request(server, 'POST', '/api/timetable', {
+        subject_id: subjectId,
+        day_of_week: 2,
+        start_time: '13:20',
+        end_time: '13:20'
+      }, tokenA);
+      assert.strictEqual(zeroDurRes.status, 400);
+
+      // Tuesday 13:20-16:50 does NOT block Wednesday consecutive sessions 13:20-14:10 and 14:10-15:00
+      const tueLabRes = await request(server, 'POST', '/api/timetable', {
+        subject_id: subjectId,
+        day_of_week: 2,
+        start_time: '13:20',
+        end_time: '16:50',
+        session_type: 'lab',
+        room: 'Lab-T'
+      }, tokenA);
+      assert.strictEqual(tueLabRes.status, 201);
+
+      const wedFirstRes = await request(server, 'POST', '/api/timetable', {
+        subject_id: subjectId,
+        day_of_week: 3,
+        start_time: '13:20',
+        end_time: '14:10',
+        session_type: 'lecture',
+        room: 'W-1'
+      }, tokenA);
+      assert.strictEqual(wedFirstRes.status, 201);
+
+      const wedSecondRes = await request(server, 'POST', '/api/timetable', {
+        subject_id: subjectId,
+        day_of_week: 3,
+        start_time: '14:10',
+        end_time: '15:00',
+        session_type: 'lecture',
+        room: 'W-2'
+      }, tokenA);
+      assert.strictEqual(wedSecondRes.status, 201);
+
+      // Tutorial Hour without subject and with existing subject
+      const tutNoSubjRes = await request(server, 'POST', '/api/timetable', {
+        day_of_week: 4,
+        start_time: '09:00',
+        end_time: '10:00',
+        session_type: 'tutorial',
+        room: 'Tut-Hall'
+      }, tokenA);
+      assert.strictEqual(tutNoSubjRes.status, 201);
+      assert.strictEqual(tutNoSubjRes.body.subject_id, null);
+      assert.strictEqual(tutNoSubjRes.body.session_type, 'tutorial');
+
+      const tutWithSubjRes = await request(server, 'POST', '/api/timetable', {
+        subject_id: subjectId,
+        day_of_week: 4,
+        start_time: '10:00',
+        end_time: '11:00',
+        session_type: 'tutorial'
+      }, tokenA);
+      assert.strictEqual(tutWithSubjRes.status, 201);
+      assert.strictEqual(tutWithSubjRes.body.subject_id, subjectId);
+
+      // Custom timetable subject does not create a permanent subject and supports edit + delete
+      const subjectsBeforeCustom = await request(server, 'GET', '/api/subjects', null, tokenA);
+      const customSlotRes = await request(server, 'POST', '/api/timetable', {
+        custom_subject_name: 'Project Discussion',
+        day_of_week: 5,
+        start_time: '11:00',
+        end_time: '12:00',
+        session_type: 'lecture',
+        room: 'Conf-1'
+      }, tokenA);
+      assert.strictEqual(customSlotRes.status, 201);
+      assert.strictEqual(customSlotRes.body.subject_id, null);
+      assert.strictEqual(customSlotRes.body.custom_subject_name, 'Project Discussion');
+      assert.strictEqual(customSlotRes.body.room, 'Conf-1');
+
+      const subjectsAfterCustom = await request(server, 'GET', '/api/subjects', null, tokenA);
+      assert.strictEqual(subjectsAfterCustom.body.length, subjectsBeforeCustom.body.length);
+
+      const editCustomSlot = await request(server, 'PUT', `/api/timetable/${customSlotRes.body.id}`, {
+        custom_subject_name: 'Department Activity [Phase 2] 100%',
+        room: 'Auditorium'
+      }, tokenA);
+      assert.strictEqual(editCustomSlot.status, 200);
+      assert.strictEqual(editCustomSlot.body.custom_subject_name, 'Department Activity [Phase 2] 100%');
+      assert.strictEqual(editCustomSlot.body.room, 'Auditorium');
+
+      const ttRefresh = await request(server, 'GET', '/api/timetable', null, tokenA);
+      assert(ttRefresh.body.entries.some((e) => e.id === tueLabRes.body.id));
+      assert(ttRefresh.body.entries.some((e) => e.id === wedFirstRes.body.id));
+      assert(ttRefresh.body.entries.some((e) => e.id === wedSecondRes.body.id));
+      assert(ttRefresh.body.entries.some((e) => e.id === tutNoSubjRes.body.id));
+      assert(ttRefresh.body.entries.some((e) => e.id === editCustomSlot.body.id && e.custom_subject_name === 'Department Activity [Phase 2] 100%' && e.room === 'Auditorium'));
+
+      // Legacy [CUSTOM:...] markers with literal %20 and % remain unencoded, and can be edited to v2
+      const db = getDatabase();
+      const legacyId = '11111111-2222-4333-8444-555555555555';
+      await db.run(
+        `INSERT INTO timetable_entries (id, user_id, subject_id, day_of_week, start_time, end_time, session_type, room)
+         VALUES (?, ?, NULL, 6, '10:00', '11:00', 'lecture', '[CUSTOM:100% Legacy%20Review] Room-L')`,
+        legacyId, editCustomSlot.body.user_id
+      );
+      const ttWithLegacy = await request(server, 'GET', '/api/timetable', null, tokenA);
+      const legacyEntry = ttWithLegacy.body.entries.find((e) => e.id === legacyId);
+      assert(legacyEntry);
+      assert.strictEqual(legacyEntry.custom_subject_name, '100% Legacy%20Review');
+      assert.strictEqual(legacyEntry.room, 'Room-L');
+
+      // Editing legacy entry preserves room and upgrades cleanly to v2
+      const editLegacyRes = await request(server, 'PUT', `/api/timetable/${legacyId}`, {
+        custom_subject_name: 'Legacy Updated [100%]'
+      }, tokenA);
+      assert.strictEqual(editLegacyRes.status, 200);
+      assert.strictEqual(editLegacyRes.body.custom_subject_name, 'Legacy Updated [100%]');
+      assert.strictEqual(editLegacyRes.body.room, 'Room-L');
+      await request(server, 'DELETE', `/api/timetable/${legacyId}`, null, tokenA);
+
+      // Clean up temporary timetable entries
+      for (const tmpId of [tueLabRes.body.id, wedFirstRes.body.id, wedSecondRes.body.id, tutNoSubjRes.body.id, tutWithSubjRes.body.id, customSlotRes.body.id]) {
+        const dRes = await request(server, 'DELETE', `/api/timetable/${tmpId}`, null, tokenA);
+        assert.strictEqual(dRes.status, 200);
+      }
 
       const overlapRes = await request(server, 'POST', '/api/timetable', {
         subject_id: subjectId,
