@@ -44,9 +44,9 @@ University attendance rules often require maintaining strict minimum percentages
 
 > Screenshots below are design previews from `stitch_monday_student_academic_tracker/`. Replace with updated live app captures as needed.
 
-| Welcome & Auth | Weekly Timetable | Settings & Preferences |
-| :---: | :---: | :---: |
-| ![Onboarding](stitch_monday_student_academic_tracker/onboarding_welcome/screen.png) | ![Timetable](stitch_monday_student_academic_tracker/weekly_timetable_export_sync_drawer/screen.png) | ![Settings](stitch_monday_student_academic_tracker/settings_preferences/screen.png) |
+| Welcome & Auth | Weekly Timetable |
+| :---: | :---: |
+| ![Onboarding](stitch_monday_student_academic_tracker/onboarding_welcome/screen.png) | ![Timetable](stitch_monday_student_academic_tracker/weekly_timetable_export_sync_drawer/screen.png) |
 
 ---
 
