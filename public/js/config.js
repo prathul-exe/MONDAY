@@ -1,24 +1,37 @@
 /**
  * Runtime configuration for Web & Capacitor Android.
- * Update PRODUCTION_API_URL to your deployed HTTPS backend before building a release APK/AAB.
+ * Update PRODUCTION_API_URL to your deployed HTTPS backend (e.g. https://your-app.onrender.com/api/v1)
+ * before building a release APK/AAB, then run `npx cap sync android`.
  */
 const AppConfig = {
   APP_VERSION: '1.0.0',
-  PRODUCTION_API_URL: 'https://api.monday-attendance.example.com/api/v1',
+  // Production HTTPS backend URL (must be replaced with your deployed backend URL)
+  PRODUCTION_API_URL: 'https://monday-attendance-tracker.onrender.com/api/v1',
+  // Development API URLs
+  DEV_WEB_API_URL: '/api/v1',
   DEV_ANDROID_API_URL: 'http://10.0.2.2:3000/api/v1',
 
   isNative() {
     return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
   },
 
+  isValidHttpsUrl(url) {
+    return typeof url === 'string' && /^https:\/\/[^/]+/i.test(url.trim());
+  },
+
+  isProductionConfigured() {
+    const url = (this.PRODUCTION_API_URL || '').trim();
+    return this.isValidHttpsUrl(url) && !url.includes('.example.com');
+  },
+
   getApiBaseUrl() {
-    if (window.MONDAY_API_URL) return window.MONDAY_API_URL;
+    if (window.MONDAY_API_URL) return window.MONDAY_API_URL.replace(/\/+$/, '');
     const saved = localStorage.getItem('monday_api_url');
-    if (saved) return saved;
-    if (!this.isNative()) return '/api/v1';
-    // When running inside Capacitor Android, never default to localhost in production.
-    // Use configured production URL unless overridden for local emulator testing.
-    return this.PRODUCTION_API_URL;
+    if (saved) return saved.replace(/\/+$/, '');
+    if (!this.isNative()) return this.DEV_WEB_API_URL;
+    // When running inside Capacitor Android, never default to localhost.
+    // Use configured HTTPS production URL unless overridden for local emulator testing.
+    return this.PRODUCTION_API_URL.replace(/\/+$/, '');
   }
 };
 

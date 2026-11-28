@@ -26,6 +26,16 @@ const AuthService = {
         if (typeof TokenStorage !== 'undefined') await TokenStorage.remove();
         else localStorage.removeItem('monday_token');
         App.currentUser = null;
+        if (typeof window !== 'undefined') {
+            if (typeof history !== 'undefined' && typeof history.replaceState === 'function') {
+                history.replaceState(null, '', `${window.location.pathname || '/'}${window.location.search || ''}`);
+            } else {
+                window.location.hash = '';
+            }
+        }
+        if (typeof OnboardingComponent !== 'undefined') {
+            OnboardingComponent.view = 'login';
+        }
         App.showOnboarding();
     },
 

@@ -3,18 +3,23 @@ node_modules/
 
 # Environment variables
 .env
+.env.*
+!.env.example
 
-# Database files
+# Database files and backups
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite3
 backups/
 
-# Logs
+# Logs and test coverage
 logs/
 *.log
 npm-debug.log*
+coverage/
 
 # OS files
 .DS_Store
@@ -24,18 +29,30 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Build
+# Build outputs
 dist/
 build/
 
-# Android / Capacitor generated build & signing files
+# Android / Capacitor generated build, artifacts & signing files
 android/.gradle/
+android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
 android/keystore.properties
 *.jks
 *.keystore
+*.apk
+*.aab
+
+# Diagnostic / temporary reports (never distribute)
+auth-diff.txt
+server-diff.txt
+check-pg-url.js
+pg-acl-before-003.json
+pg-acl-after-003.json
+pg-schema-audit.json
+scripts/inspect-pg-test-schema.js
 
 # Temp
 tmp/

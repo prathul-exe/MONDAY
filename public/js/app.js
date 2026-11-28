@@ -46,6 +46,9 @@ const App = {
   },
 
   showOnboarding() {
+    if (typeof Router !== 'undefined' && typeof Router.reset === 'function') {
+      Router.reset();
+    }
     const app = document.getElementById('app');
     if (!app) return;
     app.innerHTML = OnboardingComponent.render();

@@ -36,6 +36,12 @@ const Router = {
         this.routes[path] = handler;
     },
 
+    reset() {
+        this._activeHash = null;
+        this._pendingNavigation = null;
+        this.currentRoute = null;
+    },
+
     navigate(path, params = {}) {
         const target = this._normalizeHash(path);
         const current = this._normalizeHash(window.location.hash);
