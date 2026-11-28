@@ -137,7 +137,30 @@ const TimetableComponent = {
     const days = [1, 2, 3, 4, 5, 6, 0];
     const todayDow = new Date().getDay();
     const normSlot = (t) => String(t || '').slice(0, 5);
+    const toMinutes = (t) => {
+      const [h, m] = normSlot(t).split(':').map(Number);
+      return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
+    };
+    const getCardMinHeight = (entry) => {
+      const mins = Math.max(0, toMinutes(entry.end_time) - toMinutes(entry.start_time));
+      return Math.max(52, Math.round((mins / 50) * 52));
+    };
     const timeSlots = [...new Set(this.entries.map(e => normSlot(e.start_time)))].sort();
+    const coveredCells = new Set();
+
+    const computeRowSpan = (entry, day, rowIdx) => {
+      const entryEnd = normSlot(entry.end_time);
+      let span = 1;
+      for (let k = rowIdx + 1; k < timeSlots.length; k++) {
+        if (timeSlots[k] < entryEnd && !this.entries.some(other => Number(other.day_of_week) === day && normSlot(other.start_time) === timeSlots[k])) {
+          coveredCells.add(`${day}:${k}`);
+          span++;
+        } else {
+          break;
+        }
+      }
+      return span;
+    };
 
     container.innerHTML = `
       <div class="bg-surface-container-lowest rounded-2xl border border-surface-variant/40 p-3 shadow-sm overflow-hidden">
@@ -157,21 +180,27 @@ const TimetableComponent = {
               </tr>
             </thead>
             <tbody class="divide-y divide-surface-container text-body-sm">
-              ${timeSlots.map(slot => `
+              ${timeSlots.map((slot, rowIdx) => `
                 <tr class="align-top">
                   <td class="py-2.5 px-2.5 bg-surface-container-low/60 rounded-l-lg">
                     <div class="font-label-code font-semibold text-[11px] text-on-surface">${Helpers.formatTime(slot)}</div>
                   </td>
                   ${days.map(d => {
+      if (coveredCells.has(`${d}:${rowIdx}`)) {
+        return '';
+      }
       const match = this.entries.find(e => Number(e.day_of_week) === d && normSlot(e.start_time) === slot);
       if (!match) {
-        return `<td class="p-1.5"><div class="p-2 rounded-lg bg-surface-container-low border border-dashed border-surface-variant/60 flex items-center justify-center min-h-[52px]"><span class="text-[10px] text-on-surface-variant/60 italic">Open</span></div></td>`;
+        return `<td class="p-1.5 h-full align-top"><div class="h-full p-2 rounded-lg bg-surface-container-low border border-dashed border-surface-variant/60 flex items-center justify-center min-h-[52px]"><span class="text-[10px] text-on-surface-variant/60 italic">Open</span></div></td>`;
       }
+      const rowSpan = computeRowSpan(match, d, rowIdx);
+      const spanAttr = rowSpan > 1 ? ` rowspan="${rowSpan}"` : '';
+      const minHeightPx = getCardMinHeight(match);
       if (match.session_type === 'lunch' || match.session_type === 'break') {
         const isLunch = match.session_type === 'lunch';
         return `
-                        <td class="p-1.5">
-                          <div class="p-2 rounded-lg bg-surface-container-low border border-dashed border-secondary/40 relative">
+                        <td${spanAttr} class="p-1.5 align-top h-full">
+                          <div style="min-height: ${minHeightPx}px" class="h-full p-2 rounded-lg bg-surface-container-low border border-dashed border-secondary/40 relative flex flex-col justify-start gap-1">
                             <div class="flex items-center justify-between gap-1">
                               <span class="font-label-tag font-semibold text-[10px] text-secondary uppercase">${isLunch ? 'Lunch' : 'Break'}</span>
                               <div class="flex items-center gap-1 shrink-0">
@@ -194,8 +223,8 @@ const TimetableComponent = {
       const badgeText = match.subject_code || (match.custom_subject_name ? 'Custom' : (isTutorial ? 'Tutorial' : match.session_type));
       const titleText = match.subject_name || match.custom_subject_name || (isTutorial ? 'Tutorial Hour' : 'Scheduled Session');
       return `
-                      <td class="p-1.5">
-                        <div class="p-2 rounded-lg ${isLab ? 'bg-secondary-container/60 border border-secondary-container' : 'bg-surface-container-high/60 border border-surface-variant/40'} relative group">
+                      <td${spanAttr} class="p-1.5 align-top h-full">
+                        <div style="min-height: ${minHeightPx}px" class="h-full p-2 rounded-lg ${isLab ? 'bg-secondary-container/60 border border-secondary-container' : 'bg-surface-container-high/60 border border-surface-variant/40'} relative group flex flex-col justify-start gap-1">
                           <div class="flex items-center justify-between gap-1">
                             <span class="font-label-code font-semibold text-[11px] ${isLab ? 'text-on-secondary-container' : 'text-secondary'}">${Helpers.escapeHtml(badgeText)}</span>
                             <div class="flex items-center gap-1 shrink-0">

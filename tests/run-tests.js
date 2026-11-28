@@ -1254,6 +1254,38 @@ async function runAll() {
     assert.strictEqual(elements['slot-start'].value, '15:00');
     assert.strictEqual(elements['slot-end'].value, '16:00');
     assert.strictEqual(elements['slot-room'].value, 'Room-9');
+
+    // Long session (1:30 PM - 5:00 PM) WITHOUT other weekday periods still renders duration-proportional height
+    TimetableComponent.entries = [
+      { id: 'tue-lab-alone', subject_id: 'sub-1', subject_code: 'CS101', subject_name: 'Systems Lab', day_of_week: 2, start_time: '13:30', end_time: '17:00', session_type: 'lab', room: 'Lab-1' }
+    ];
+    TimetableComponent.renderMatrix();
+    assert(container.innerHTML.includes('min-height: 218px'));
+    assert(container.innerHTML.includes('1:30 PM – 5:00 PM'));
+    assert(container.innerHTML.includes('<td class="p-1.5 h-full align-top"><div class="h-full p-2 rounded-lg bg-surface-container-low'));
+    assert(container.innerHTML.includes('flex flex-col justify-start gap-1'));
+    assert.strictEqual((container.innerHTML.match(/data-edit-slot="tue-lab-alone"/g) || []).length, 1);
+
+    // Long session (1:30 PM - 5:00 PM) WITH 4 Wednesday rows spans 4 rows without duplicating cards
+    TimetableComponent.entries = [
+      { id: 'tue-lab', subject_id: 'sub-1', subject_code: 'CS101', subject_name: 'Systems Lab', day_of_week: 2, start_time: '13:30', end_time: '17:00', session_type: 'lab', room: 'Lab-1' },
+      { id: 'wed-1', subject_id: 'sub-1', subject_code: 'CS101', subject_name: 'Algorithms', day_of_week: 3, start_time: '13:30', end_time: '14:10', session_type: 'lecture', room: 'R1' },
+      { id: 'wed-2', subject_id: null, custom_subject_name: 'Project Discussion', day_of_week: 3, start_time: '14:10', end_time: '14:50', session_type: 'lecture', room: 'R2' },
+      { id: 'wed-3', subject_id: null, custom_subject_name: null, day_of_week: 3, start_time: '14:50', end_time: '15:30', session_type: 'tutorial', room: 'R3' },
+      { id: 'wed-4', subject_id: null, day_of_week: 3, start_time: '15:30', end_time: '16:10', session_type: 'break', room: 'Hall' },
+      // Session ending between standard row boundaries (13:30 - 15:05 on Thursday) spans 3 rows (13:30, 14:10, 14:50)
+      { id: 'thu-mid', subject_id: 'sub-1', subject_code: 'CS101', subject_name: 'Mid Boundary', day_of_week: 4, start_time: '13:30', end_time: '15:05', session_type: 'lecture', room: 'R4' }
+    ];
+    TimetableComponent.renderMatrix();
+    assert(container.innerHTML.includes('<td rowspan="4"'));
+    assert(container.innerHTML.includes('<td rowspan="3"'));
+    assert(container.innerHTML.includes('1:30 PM – 5:00 PM'));
+    assert.strictEqual((container.innerHTML.match(/data-edit-slot="tue-lab"/g) || []).length, 1);
+    assert.strictEqual((container.innerHTML.match(/data-del-slot="tue-lab"/g) || []).length, 1);
+    assert(container.innerHTML.includes('Algorithms'));
+    assert(container.innerHTML.includes('Project Discussion'));
+    assert(container.innerHTML.includes('Tutorial Hour'));
+    assert(container.innerHTML.includes('Break / Recess'));
   });
 
   await asyncTest('Migration script dry-run, verification, and conflict detection work with mocks', async () => {
